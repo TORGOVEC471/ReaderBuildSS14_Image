@@ -10,6 +10,8 @@ import json
 from GUI.main_window import MainWindow
 from logger import logger
 from config import DATA_FILE
+from version import APP_VERSION
+import updater
 
 def handle_exception(exc_type, exc_value, exc_traceback):
     """Глобальный перехватчик необработанных исключений"""
@@ -38,6 +40,7 @@ sys.excepthook = handle_exception
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
+    updater.cleanup_old()
     
     file_path = DATA_FILE
     items = []
@@ -91,7 +94,7 @@ if __name__ == "__main__":
 
     # Сообщаем Windows, что это отдельное приложение со своим идентификатором модели
     if sys.platform == "win32":
-        myappid = "TorgovecNoComp.ReaderBuildSS14.v1.0.8"  # Произвольная уникальная строка
+        myappid = f"TorgovecNoComp.ReaderBuildSS14.v{APP_VERSION}"  # Произвольная уникальная строка
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(myappid)
 
     window = MainWindow(items)

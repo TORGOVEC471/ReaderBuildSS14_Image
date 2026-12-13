@@ -390,6 +390,18 @@ def process_prototypes(directory_path, db_path=None, build_id="default"):
                 layer_entry['color'] = resolved_breed_color
             processed_layers = [layer_entry]
 
+        # Путь к RSI может быть указан не в самом Sprite, а внутри слоя
+        # (так описаны, например, пауки). Тогда берём его из первого слоя
+        # со state, иначе writer_data отбросит сущность как "без спрайта".
+        if not final_sprite:
+            primary = next(
+                (l for l in processed_layers if l.get('sprite') and l.get('state')),
+                None
+            ) or next((l for l in processed_layers if l.get('sprite')), None)
+            if primary:
+                final_sprite = primary['sprite']
+                final_state = primary.get('state') or final_state
+
         return final_sprite, final_state, processed_layers, final_icon_sprite, final_icon_state, final_color
 
     # --- ЭТАП 2: Сборка результатов ---

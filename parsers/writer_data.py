@@ -97,6 +97,7 @@ def save_data_build(target_dir_yml: Path = None, target_dir_ftl: Path = None):
             sprite_data_list.append({
                 "file": normalized_file,
                 "id": entity['id'],
+                "abstract": entity.get('abstract'),
                 "name_ftl": name_ftl,
                 "desc_ftl": desc_ftl,
                 "suffix_ftl": suffix_ftl,

@@ -2,6 +2,7 @@ __pycache__/
 *.pyc
 *.spec
 settings.ini
+update.json
 data.json
 data.json.bak
 test_manual/

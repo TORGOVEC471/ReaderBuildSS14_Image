@@ -849,7 +849,9 @@ class SettingsDialog(QDialog):
         group_privacy_layout = QVBoxLayout()
 
         self.cb_streamer_mode = QCheckBox("Режим стримера (скрывать пути и личные данные)")
+        self.cb_hide_abstract = QCheckBox("Не отображать абстрактные спрайты")
         group_privacy_layout.addWidget(self.cb_streamer_mode)
+        group_privacy_layout.addWidget(self.cb_hide_abstract)
         group_privacy.setLayout(group_privacy_layout)
 
         main_layout.addWidget(group_privacy)
@@ -905,25 +907,25 @@ class SettingsDialog(QDialog):
             target_line_edit.setText(dir_path)
 
     def load_settings(self):
-        """Загрузка данных из settings.ini в виджеты."""
         saved_path_save = self.settings.value("path_saves", "", type=str)
         saved_path_build = self.settings.value("path_build", ".", type=str)
-        streamer_mode = self.settings.value("streamer_mode", False, type=bool) # Читаем настройку
+        streamer_mode = self.settings.value("streamer_mode", False, type=bool)
+        hide_abstract = self.settings.value("hide_abstract", False, type=bool)
 
-        # Устанавливаем пути в QLineEdit
         self.path_save_input.setText(saved_path_save)
         self.path_build_input.setText(saved_path_build)
-        self.cb_streamer_mode.setChecked(streamer_mode) # Устанавливаем галочку
+        self.cb_streamer_mode.setChecked(streamer_mode)
+        self.cb_hide_abstract.setChecked(hide_abstract)
 
     def on_accept_clicked(self):
         self.save_settings()
         self.accept()
 
     def save_settings(self):
-        """Сохранение данных из виджетов в settings.ini."""
         self.settings.setValue("path_build", self.path_build_input.text())
         self.settings.setValue("path_saves", self.path_save_input.text())
-        self.settings.setValue("streamer_mode", self.cb_streamer_mode.isChecked()) # Сохраняем галочку
+        self.settings.setValue("streamer_mode", self.cb_streamer_mode.isChecked())
+        self.settings.setValue("hide_abstract", self.cb_hide_abstract.isChecked())
 
     def confirm_action(self):
         # Используем runtime-объект настроек

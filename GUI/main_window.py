@@ -2,7 +2,7 @@ import os
 from PyQt6.QtWidgets import (
     QMainWindow, QWidget, QScrollArea, QGridLayout,
     QVBoxLayout, QHBoxLayout, QLabel, QFrame,
-    QPushButton, QLineEdit, QMessageBox
+    QPushButton, QLineEdit, QMessageBox, QDialog
 )
 from PyQt6.QtGui import QPixmap, QColor, QFont, QPainter, QIcon
 from PyQt6.QtCore import Qt, QSettings, QTimer
@@ -10,6 +10,8 @@ from GUI.styles import (COLUMNS, PAGE_SIZE, menu_bar_style)
 from GUI.widgets import ClickableLabel
 from GUI.dialogs import ImageDetailDialog, SettingsDialog
 from GUI.compositor import SceneBuilderDialog
+from GUI.update_dialog import UpdateController
+from version import APP_VERSION
 from config import SETTINGS_FILE, icon_path, DATA_FILE
 from logger import logger
 import json
@@ -72,6 +74,10 @@ class MainWindow(QMainWindow):
         # Первоначальная загрузка первой порции
         self.reset_and_render()
 
+        # Проверка обновлений: после показа окна, в фоновом потоке
+        self.updates = UpdateController(self)
+        QTimer.singleShot(1000, self.updates.check)
+
     def reset_and_render(self):
         """Очищает сетку, сбрасывает скролл и загружает первую порцию элементов."""
         # 1. Удаляем все текущие виджеты из сетки
@@ -118,60 +124,70 @@ class MainWindow(QMainWindow):
         self.search_query = text.strip().lower()
         self.search_timer.start()
 
+    def is_hide_abstract_enabled(self) -> bool:
+        settings = QSettings(str(SETTINGS_FILE), QSettings.Format.IniFormat)
+        return settings.value("hide_abstract", False, type=bool)
+
     def _execute_filter(self):
         """Реальная логика фильтрации, вызываемая после паузы ввода"""
-        query = self.search_query
+        query = getattr(self, "search_query", "")
+        hide_abstract = self.is_hide_abstract_enabled()
 
-        if not query:
-            self.filtered_items = self.items
-        else:
-            filtered = []
-            for item in self.items:
-                if not isinstance(item, dict):
+        filtered = []
+        for item in self.items:
+            if not isinstance(item, dict):
+                continue
+
+            # Пропускаем абстрактные прототипы, если включена настройка
+            if hide_abstract and bool(item.get("abstract")):
+                continue
+
+            # Если строка поиска пуста — элемент подходит
+            if not query:
+                filtered.append(item)
+                continue
+
+            # 1. Проверка ID
+            item_id = str(item.get("id", ""))
+            if query in item_id.lower():
+                filtered.append(item)
+                continue
+
+            # 2. Проверка name_ftl
+            name_ftl = str(item.get("name_ftl", ""))
+            if query in name_ftl.lower():
+                filtered.append(item)
+                continue
+
+            # 3. Проверка path
+            path = str(item.get("path", ""))
+            if query in os.path.basename(path).lower():
+                filtered.append(item)
+                continue
+
+            # 4. Безопасная проверка suffix
+            suffix_data = item.get("suffix", [])
+            if isinstance(suffix_data, list):
+                if any(isinstance(x, str) and query in x.lower() for x in suffix_data):
+                    filtered.append(item)
                     continue
-                
-                # 1. Проверка ID
-                item_id = str(item.get("id", ""))
-                if query in item_id.lower():
+            elif isinstance(suffix_data, str):
+                if query in suffix_data.lower():
                     filtered.append(item)
                     continue
 
-                # 2. Проверка name_ftl
-                name_ftl = str(item.get("name_ftl", ""))
-                if query in name_ftl.lower():
+            # 5. Безопасная проверка suffix_ftl
+            suffix_ftl_data = item.get("suffix_ftl", [])
+            if isinstance(suffix_ftl_data, list):
+                if any(isinstance(x, str) and query in x.lower() for x in suffix_ftl_data):
+                    filtered.append(item)
+                    continue
+            elif isinstance(suffix_ftl_data, str):
+                if query in suffix_ftl_data.lower():
                     filtered.append(item)
                     continue
 
-                # 3. Проверка path
-                path = str(item.get("path", ""))
-                if query in os.path.basename(path).lower():
-                    filtered.append(item)
-                    continue
-
-                # 4. Безопасная проверка suffix (может быть списком, строкой или чем угодно)
-                suffix_data = item.get("suffix", [])
-                if isinstance(suffix_data, list):
-                    if any(isinstance(x, str) and query in x.lower() for x in suffix_data):
-                        filtered.append(item)
-                        continue
-                elif isinstance(suffix_data, str):
-                    if query in suffix_data.lower():
-                        filtered.append(item)
-                        continue
-
-                # 5. Безопасная проверка suffix_ftl
-                suffix_ftl_data = item.get("suffix_ftl", [])
-                if isinstance(suffix_ftl_data, list):
-                    if any(isinstance(x, str) and query in x.lower() for x in suffix_ftl_data):
-                        filtered.append(item)
-                        continue
-                elif isinstance(suffix_ftl_data, str):
-                    if query in suffix_ftl_data.lower():
-                        filtered.append(item)
-                        continue
-
-            self.filtered_items = filtered
-
+        self.filtered_items = filtered
         self.reset_and_render()
 
 
@@ -345,15 +361,18 @@ class MainWindow(QMainWindow):
 
         # Растяжка, чтобы push-нуть настройки вниз
         menu_bar_layout.addStretch()
+        btn_update = QPushButton(f"🔄 Обновление ({APP_VERSION})")
+        btn_update.clicked.connect(lambda: self.updates.check(manual=True))
+        menu_bar_layout.addWidget(btn_update)
         menu_bar_layout.addWidget(btn_settings)
 
         return menu_bar
 
     def on_settings_clicked(self):
         dialog = SettingsDialog(self)
-        # Подключаем сигнал успешной перезагрузки данных из окна настроек
         dialog.data_reloaded.connect(self.reload_items_and_grid)
-        dialog.exec()
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self._execute_filter()
 
     def reload_items_and_grid(self):
         """Перечитывает data.json и обновляет сетку карточек без перезапуска приложения"""
