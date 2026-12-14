@@ -71,6 +71,38 @@ def process_layers(raw_layers, default_sprite, breed_color=None):
     return processed
 
 
+# Увеличивается, когда в кэш начинают попадать новые данные: старый кэш пересобирается
+CACHE_VERSION = 2
+
+
+def deep_merge(base, override):
+    """Объединяет словари так же, как наследование прототипов: значения override важнее."""
+    result = dict(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(result.get(key), dict):
+            result[key] = deep_merge(result[key], value)
+        else:
+            result[key] = value
+    return result
+
+
+def apply_organs(layers, organs):
+    """Заполняет пустые слои тела частями тела: так игра собирает гуманоидов при спавне.
+
+    organs: список (слой, данные спрайта, цвет). Возвращает True, если что-то подставлено.
+    """
+    assembled = False
+    for layer_key, data, color in organs:
+        for layer in layers:
+            if layer_key in (layer.get('map') or []):
+                layer.update({k: data[k] for k in ('sprite', 'state', 'color') if data.get(k)})
+                if color and not data.get('color'):
+                    layer['color'] = color
+                assembled = True
+                break
+    return assembled
+
+
 def extract_sprite_and_layers(entity_dict):
     """Извлекает отдельно данные для Sprite, Icon и мутации слайма (Slime.breed)."""
     components = entity_dict.get('components', [])
@@ -167,6 +199,7 @@ def process_prototypes(directory_path, db_path=None, build_id="default"):
 
     db_path.parent.mkdir(parents=True, exist_ok=True)
 
+    build_id = f"{build_id}:{CACHE_VERSION}"
     db_conn = sqlite3.connect(db_path)
     cursor = db_conn.cursor()
 
@@ -201,6 +234,14 @@ def process_prototypes(directory_path, db_path=None, build_id="default"):
             FOREIGN KEY(file_path) REFERENCES files(file_path) ON DELETE CASCADE
         )
     """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS species (
+            species_id TEXT PRIMARY KEY,
+            file_path TEXT,
+            skin_color TEXT,
+            FOREIGN KEY(file_path) REFERENCES files(file_path) ON DELETE CASCADE
+        )
+    """)
     db_conn.commit()
 
     # 2. Проверяем текущий билд
@@ -209,6 +250,7 @@ def process_prototypes(directory_path, db_path=None, build_id="default"):
     stored_build = row[0] if row else None
 
     if stored_build != build_id:
+        cursor.execute("DELETE FROM species")
         cursor.execute("DELETE FROM breeds")
         cursor.execute("DELETE FROM entities")
         cursor.execute("DELETE FROM files")
@@ -252,6 +294,7 @@ def process_prototypes(directory_path, db_path=None, build_id="default"):
 
             cursor.execute("DELETE FROM entities WHERE file_path = ?", (file_path_str,))
             cursor.execute("DELETE FROM breeds WHERE file_path = ?", (file_path_str,))
+            cursor.execute("DELETE FROM species WHERE file_path = ?", (file_path_str,))
 
             with open(file_path, 'r', encoding='utf-8-sig') as f:
                 content = yaml.load(f, Loader=SS14YamlLoader)
@@ -276,6 +319,11 @@ def process_prototypes(directory_path, db_path=None, build_id="default"):
                             file_path_str,
                             json.dumps(item, ensure_ascii=False)
                         ))
+                    elif item_type == 'species' and item_id and item.get('defaultSkinTone'):
+                        cursor.execute(
+                            "INSERT OR REPLACE INTO species (species_id, file_path, skin_color) VALUES (?, ?, ?)",
+                            (item_id, file_path_str, str(item['defaultSkinTone']))
+                        )
                     elif item_type == 'breed' and item_id:
                         slime_color = item.get('slimeColor')
                         if slime_color:
@@ -315,6 +363,9 @@ def process_prototypes(directory_path, db_path=None, build_id="default"):
     cursor.execute("SELECT breed_id, slime_color FROM breeds")
     breed_colors = {row[0]: row[1] for row in cursor.fetchall()}
 
+    cursor.execute("SELECT species_id, skin_color FROM species")
+    skin_colors = {row[0]: row[1] for row in cursor.fetchall()}
+
     db_conn.close()
 
     @lru_cache(maxsize=None)
@@ -339,6 +390,42 @@ def process_prototypes(directory_path, db_path=None, build_id="default"):
 
         chain.append(entity_id)
         return chain
+
+    @lru_cache(maxsize=None)
+    def merged_component(entity_id, comp_type, visited=frozenset()):
+        """Компонент со всеми унаследованными полями (первый родитель важнее следующих)."""
+        if entity_id not in entities_db or entity_id in visited:
+            return {}
+        raw = entities_db[entity_id]['raw']
+        parents = raw.get('parent') or []
+        if isinstance(parents, str):
+            parents = [parents]
+
+        result = {}
+        for parent_id in reversed(parents):
+            result = deep_merge(result, merged_component(str(parent_id), comp_type, visited | {entity_id}))
+        for comp in raw.get('components') or []:
+            if isinstance(comp, dict) and comp.get('type') == comp_type:
+                result = deep_merge(result, comp)
+        return result
+
+    def body_organs(entity_id):
+        organ_ids = merged_component(entity_id, 'InitialBody').get('organs') or {}
+        species = merged_component(entity_id, 'HumanoidProfile').get('species')
+        organs = []
+        for organ_id in organ_ids.values():
+            visual = merged_component(organ_id, 'VisualOrgan')
+            layer_key, data = visual.get('layer'), visual.get('data') or {}
+            if not (layer_key and data.get('sprite') and data.get('state')):
+                continue
+            if str(layer_key).endswith('.Eyes'):
+                color = '#000000'  # цвет глаз по умолчанию
+            elif merged_component(organ_id, 'VisualOrganMarkings'):
+                color = skin_colors.get(species)  # кожа: только внешние части тела
+            else:
+                color = None
+            organs.append((layer_key, data, color))
+        return organs
 
     @lru_cache(maxsize=None)
     def resolve_entity_sprite_and_layers(entity_id):
@@ -401,17 +488,24 @@ def process_prototypes(directory_path, db_path=None, build_id="default"):
                 layer_entry['color'] = resolved_breed_color
             processed_layers = [layer_entry]
 
+        assembled = apply_organs(processed_layers, body_organs(entity_id))
+        own_sprite = final_sprite
+
         # Путь к RSI может быть указан не в самом Sprite, а внутри слоя
-        # (так описаны, например, пауки). Тогда берём его из первого слоя
-        # со state, иначе writer_data отбросит сущность как "без спрайта".
-        if not final_sprite:
-            primary = next(
-                (l for l in processed_layers if l.get('sprite') and l.get('state')),
-                None
-            ) or next((l for l in processed_layers if l.get('sprite')), None)
+        # (так описаны, например, пауки). Тогда берём его из первого видимого
+        # слоя, иначе writer_data отбросит сущность как "без спрайта".
+        # Скрытые слои (наручники у гуманоидов) не годятся.
+        if not final_sprite or assembled:
+            visible = [l for l in processed_layers if l.get('visible', True) and l.get('sprite')]
+            primary = next((l for l in visible if l.get('state')), None) or next(iter(visible), None)
             if primary:
                 final_sprite = primary['sprite']
                 final_state = primary.get('state') or final_state
+
+        # Слои без state здесь пустые (одежда и т.п.); рендер иначе нарисовал бы
+        # на их месте копию основного стейта
+        if assembled or not own_sprite:
+            processed_layers = [l for l in processed_layers if l.get('state')]
 
         return final_sprite, final_state, processed_layers, final_icon_sprite, final_icon_state, final_color
 

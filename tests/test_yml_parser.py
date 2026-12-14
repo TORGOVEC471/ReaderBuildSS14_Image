@@ -113,3 +113,48 @@ def test_cache_picks_up_modified_file(protos, tmp_path):
 def test_broken_yaml_does_not_break_other_files(protos, tmp_path):
     (protos / "broken.yml").write_text("- type: entity\n  id: [unclosed", encoding="utf-8")
     assert "Child" in parse(protos, tmp_path)
+
+
+def test_humanoid_assembled_from_organs(tmp_path):
+    from parsers.yml_parser import process_prototypes
+    (tmp_path / "a.yml").write_text("""\
+- type: species
+  id: Bone
+  defaultSkinTone: "#fff9e2"
+- type: entity
+  id: OrganTorso
+  components:
+  - type: VisualOrgan
+    layer: enum.HumanoidVisualLayers.Chest
+    data:
+      state: torso
+  - type: VisualOrganMarkings
+- type: entity
+  id: BoneTorso
+  parent: OrganTorso
+  components:
+  - type: VisualOrgan
+    data:
+      sprite: Bone/parts.rsi
+- type: entity
+  id: MobBone
+  components:
+  - type: HumanoidProfile
+    species: Bone
+  - type: InitialBody
+    organs:
+      Torso: BoneTorso
+  - type: Sprite
+    layers:
+    - map: ["enum.HumanoidVisualLayers.Chest"]
+    - map: ["jumpsuit"]
+    - map: ["enum.HumanoidVisualLayers.Handcuffs"]
+      sprite: Misc/handcuffs.rsi
+      state: body-overlay-2
+      visible: false
+""", encoding="utf-8")
+    result = process_prototypes(tmp_path, db_path=tmp_path / "cache.db")
+    mob = next(e for f in result.values() for e in f if e["id"] == "MobBone")
+    assert (mob["sprite"], mob["state"]) == ("Bone/parts.rsi", "torso")
+    assert mob["layers"][0]["color"] == "#fff9e2"
+    assert [l["state"] for l in mob["layers"]] == ["torso", "body-overlay-2"]
