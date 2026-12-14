@@ -81,3 +81,18 @@ def test_load_rsi_info_reads_bom_meta(tmp_path):
                                    encoding="utf-8-sig")
     size, states, default, cr, lic = wd.load_rsi_info(rsi)
     assert size["x"] == 48 and default == "s" and (cr, lic) == ("c", "l")
+
+
+def test_plain_png_texture(app_settings, data_file, build):
+    from PIL import Image
+    folder = build / "Resources/Textures/Interface/Actions"
+    folder.mkdir(parents=True)
+    Image.new("RGBA", (64, 64), "red").save(folder / "zombie-turn.png")
+    Image.new("RGBA", (32, 32), "red").save(folder / "other.png")
+    (build / "Resources/Prototypes/a.yml").write_text(
+        "- type: entity\n  id: ActionTurnUndead\n  components:\n  - type: Sprite\n"
+        "    layers:\n    - texture: Interface/Actions/zombie-turn.png\n", encoding="utf-8")
+    wd.save_data_build()
+    rec = json.loads(data_file.read_text(encoding="utf-8"))[0]
+    assert (rec["sprite"], rec["state"]) == ("Interface/Actions", "zombie-turn")
+    assert rec["states"] == ["zombie-turn"] and rec["size"] == {"x": 64, "y": 64}

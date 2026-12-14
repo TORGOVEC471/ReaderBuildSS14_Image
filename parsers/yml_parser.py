@@ -39,6 +39,17 @@ def process_layers(raw_layers, default_sprite, breed_color=None):
     for layer in raw_layers:
         if isinstance(layer, dict):
             layer_copy = layer.copy()
+
+            # Обычная картинка вместо RSI (texture: Interface/Actions/x.png):
+            # для рендерера это "папка + state", где state = имя файла без .png
+            texture = layer_copy.get('texture')
+            if (isinstance(texture, str) and texture.lower().endswith('.png')
+                    and not layer_copy.get('sprite') and not layer_copy.get('state')):
+                folder, _, name = texture.rpartition('/')
+                if folder:
+                    layer_copy['sprite'] = folder
+                    layer_copy['state'] = name[:-4]
+
             if not layer_copy.get('sprite') and default_sprite:
                 layer_copy['sprite'] = default_sprite
 

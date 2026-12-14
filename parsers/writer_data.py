@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from PIL import Image
 import parsers.yml_parser as YMLF
 import parsers.ftl_parser as FTLR
 from config import DATA_FILE, settings, LOCALE
@@ -40,6 +41,17 @@ def load_rsi_info(rsi_path: Path) -> tuple[dict, list[str], str | None, str | No
         states = list(dict.fromkeys(states + png_states))
 
     return size, states, default_state, copyright_data, license_data
+
+
+def load_png_info(png_path: Path) -> tuple[dict, list[str]]:
+    """Размер и стейт для одиночной картинки (не из .rsi)."""
+    size = {"x": 32, "y": 32}
+    try:
+        with Image.open(png_path) as img:
+            size = {"x": img.width, "y": img.height}
+    except OSError as e:
+        logger.warning(f"Failed to read texture {png_path}: {e}")
+    return size, [png_path.stem]
 
 
 def find_ftl_info(entity: dict, parsed_ftl: dict) -> tuple[str | None, str | None, str | None]:
@@ -92,6 +104,13 @@ def save_data_build(target_dir_yml: Path = None, target_dir_ftl: Path = None):
             rsi_path = path_build / DIR_TEXTURES / sprite.removeprefix("/Textures/")
             size, states, default_state, copyright_data, license_data = load_rsi_info(rsi_path)
             state_value = entity.get('state') or default_state
+
+            # Папка с обычными PNG: без этого в states попали бы все картинки папки,
+            # а крупная картинка обрезалась бы до 32x32
+            if not sprite.lower().rstrip('/').endswith('.rsi'):
+                png_path = rsi_path / f"{state_value}.png"
+                if png_path.is_file():
+                    size, states = load_png_info(png_path)
             name_ftl, desc_ftl, suffix_ftl = find_ftl_info(entity, parsed_ftl)
 
             sprite_data_list.append({
