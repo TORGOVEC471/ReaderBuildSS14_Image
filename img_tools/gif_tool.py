@@ -143,6 +143,7 @@ def save_anim(
             resized_frames[0].save(
                 output_filepath,
                 format='WEBP',
+                kmin=1, kmax=1,  # иначе теряется прозрачность
                 lossless=True,
                 append_images=resized_frames[1:],
                 save_all=True,
@@ -398,6 +399,7 @@ def process_composite_anim(
             timeline_frames[0].save(
                 output_filepath,
                 format='WEBP',
+                kmin=1, kmax=1,  # иначе теряется прозрачность
                 lossless=True,
                 append_images=timeline_frames[1:],
                 save_all=True,

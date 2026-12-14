@@ -10,6 +10,7 @@ from GUI.styles import (COLUMNS, PAGE_SIZE, menu_bar_style)
 from GUI.widgets import ClickableLabel
 from GUI.dialogs import ImageDetailDialog, SettingsDialog
 from GUI.compositor import SceneBuilderDialog
+from GUI.resizer_dialog import ResizerDialog
 from GUI.update_dialog import UpdateController
 from version import APP_VERSION
 from config import SETTINGS_FILE, icon_path, DATA_FILE
@@ -357,6 +358,10 @@ class MainWindow(QMainWindow):
 
         menu_bar_layout.addWidget(btn_all)
         menu_bar_layout.addWidget(btn_builder)
+
+        btn_resizer = QPushButton("📐 Изменитель размера")
+        btn_resizer.clicked.connect(lambda: ResizerDialog(self).exec())
+        menu_bar_layout.addWidget(btn_resizer)
         menu_bar_layout.addWidget(self.search_input)
 
         # Растяжка, чтобы push-нуть настройки вниз

@@ -1,3 +1,4 @@
+import copy
 import os
 from PyQt6.QtWidgets import (
     QDialog, QWidget, QVBoxLayout, QHBoxLayout,
@@ -13,6 +14,7 @@ from PIL import Image
 from img_tools.sprite_processor import render
 from GUI.qt_image_tool import pil_to_qimage
 from GUI.animator import AnimationBuilderDialog
+from GUI.layers_dialog import SubLayersDialog
 
 _icon_cache = {}
 
@@ -56,8 +58,8 @@ def build_layer_configs(layer_data: dict) -> list:
         configs.append({
             "enabled": sub_l.get("visible", True) and sub_l.get("enabled", True),
             "layer": sub_l,
-            "frame": frame,
-            "direction": direction,
+            "frame": sub_l.get("frame", frame),              # своё значение слоя важнее общего
+            "direction": sub_l.get("direction", direction),
         })
     return configs
 
@@ -185,6 +187,7 @@ class SceneBuilderDialog(QDialog):
 
         self.layers_list_widget = QListWidget()
         self.layers_list_widget.currentRowChanged.connect(self.on_layer_row_changed)
+        self.layers_list_widget.itemDoubleClicked.connect(lambda _: self.edit_sublayers())
         right_layout.addWidget(self.layers_list_widget)
 
         btn_add_layer = QPushButton("➕ Добавить элемент из поиска")
@@ -249,6 +252,11 @@ class SceneBuilderDialog(QDialog):
         self.force_state_cb.toggled.connect(self.on_force_state_toggled)
         settings_layout.addWidget(self.force_state_cb)
 
+        # Слои внутри выбранного элемента
+        btn_sublayers = QPushButton("🧱 Слои элемента")
+        btn_sublayers.clicked.connect(self.edit_sublayers)
+        settings_layout.addWidget(btn_sublayers)
+
         right_layout.addWidget(self.settings_group)
         self.settings_group.setEnabled(False)
 
@@ -271,12 +279,18 @@ class SceneBuilderDialog(QDialog):
             return [single_state] if single_state else ["default"]
         return raw_states
 
+    def edit_sublayers(self):
+        row = self.layers_list_widget.currentRow()
+        if 0 <= row < len(self.scene_layers):
+            SubLayersDialog(self.scene_layers[row], self.render_scene, self).exec()
+
     def add_layer_from_search(self):
         dialog = LayerSelectorDialog(self.items, self)
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.selected_item:
-            item = dialog.selected_item
+            # Копия: изменения слоёв не должны затрагивать базу и другие элементы сцены
+            item = copy.deepcopy(dialog.selected_item)
             states = self.get_item_states(item)
-            default_state = "equipped-INNERCLOTHING" if "equipped-INNERCLOTHING" in states else (states[0] if states else "default")
+            default_state = "equipped-INNERCLOTHING" if "equipped-INNERCLOTHING" in states else (item.get("state") if item.get("state") in states else (states[0] if states else "default"))
 
             self.scene_layers.append({
                 "item": item,
@@ -367,6 +381,8 @@ class SceneBuilderDialog(QDialog):
         row = self.layers_list_widget.currentRow()
         if 0 <= row < len(self.scene_layers):
             self.scene_layers[row]["direction"] = value
+            for sub_layer in self.scene_layers[row]["item"].get("layers") or []:
+                sub_layer.pop("direction", None)
             self.update_layers_ui()
             self.render_scene()
 

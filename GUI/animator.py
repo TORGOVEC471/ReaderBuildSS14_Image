@@ -236,7 +236,7 @@ class AnimationBuilderDialog(QDialog):
                 frames[0].save(path, "WEBP", save_all=True,
                                append_images=frames[1:], duration=durations,
                                loop=0 if self.loop_cb.isChecked() else 1,
-                               lossless=True, method=6)
+                               lossless=True, method=6, kmin=1, kmax=1)
             QMessageBox.information(self, "Успех", f"Анимация сохранена:\n{path}")
         except Exception as e:
             QMessageBox.critical(self, "Ошибка", f"Не удалось сохранить:\n{e}")
